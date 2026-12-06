@@ -46,7 +46,7 @@ export function ProductCard({
   const [first, second] = product.images;
   return (
     <article className={cn('card-lift group/card relative', className)}>
-      <Link href={`/p/${product.slug}`} className="block outline-none" prefetch>
+      <Link href={`/p/${product.slug}`} className="block outline-none" prefetch={false}>
         <div className="card-media relative aspect-[4/5] overflow-hidden rounded-[3px] bg-bg-subtle">
           <MaybeTransition name={morph ? `product-${product.slug}` : undefined}>
             <div className="absolute inset-0">

@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
   images: {
     formats: ['image/avif', 'image/webp'],
     qualities: [75, 90],
+    // Floor for optimized images. /api/files sends a year-long s-maxage,
+    // which the optimizer uses when it is longer than this floor, so a
+    // crawler does not re-transform product photos every few hours.
+    minimumCacheTTL: 2678400,
     localPatterns: [{ pathname: '/images/**' }, { pathname: '/api/files/**' }, { pathname: '/brand/**' }],
     remotePatterns: process.env.S3_PUBLIC_URL ? [new URL(`${process.env.S3_PUBLIC_URL.replace(/\/$/, '')}/**`)] : [],
   },

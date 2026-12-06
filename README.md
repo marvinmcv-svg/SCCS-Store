@@ -74,7 +74,9 @@ Promo code for testing: `BIENVENIDO10`.
 | `STORAGE_DRIVER` | – | `s3` \| `db` \| `local`. Default: S3 if keys set, `db` on Vercel, else local disk |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | – | S3-compatible storage (Railway Buckets, R2, Supabase, AWS) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | – | Transactional email. Without a key, emails are logged |
-| `ANTHROPIC_API_KEY` | – | Turns on Marvin, the AI receptionist. Without it Marvin replies with a WhatsApp link |
+| `ANTHROPIC_API_KEY` | – | Turns on Marvin (Claude Haiku). Without it Marvin replies with a WhatsApp link |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | – | Shared Marvin rate limit. On Vercel, required for Marvin to call the model; otherwise it stays on the WhatsApp fallback. `KV_REST_API_URL` and `KV_REST_API_TOKEN` work as aliases |
+| `MARVIN_DAILY_REQUEST_CAP`, `MARVIN_DAILY_SPEND_CENTS`, `MARVIN_REQUEST_RESERVE_CENTS` | – | Optional. Defaults: 40 requests/UTC day, 200 cents/UTC day, 10 cents reserved per accepted reply |
 | `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | – | WhatsApp Cloud API: sends order/payment messages automatically. Without them, admins get one-tap click-to-chat links |
 | `WHATSAPP_TEMPLATE_MODE` | – | `1` to send Meta-approved templates (needed outside the 24-hour chat window). Template names = ids in `src/lib/notify/templates.ts` plus `store_new_order`, `store_alert` |
 | `CRON_SECRET` | – | Protects `/api/cron/expire` (Vercel Cron sends it automatically) |

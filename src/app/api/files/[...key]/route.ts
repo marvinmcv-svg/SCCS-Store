@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { fileResponseHeaders } from '@/lib/file-cache';
 import { storage } from '@/lib/storage';
 import { getCurrentUser, hasRole } from '@/lib/session';
 
@@ -20,11 +21,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ key: st
   const file = await s.get(key);
   if (!file) return new NextResponse('Not found', { status: 404 });
   return new NextResponse(new Uint8Array(file.body), {
-    headers: {
-      'Content-Type': file.contentType,
-      'Cache-Control': isPrivate ? 'private, no-store' : 'public, max-age=31536000, immutable',
-      'X-Content-Type-Options': 'nosniff',
-      ...(isPrivate ? { 'Content-Disposition': 'inline' } : {}),
-    },
+    headers: fileResponseHeaders(file.contentType, isPrivate),
   });
 }

@@ -15,7 +15,11 @@ import { getPage } from '@/content/pages';
  * Marvin, the store's AI receptionist. Answers from live store data through
  * a small set of read-only tools; never places orders or changes anything.
  */
-export const MARVIN_MODEL = 'claude-opus-5-5';
+/**
+ * Haiku-class model. Marvin used to call claude-opus-5-5 with a 16k output
+ * budget. Stay on this tier; the route also caps max_tokens.
+ */
+export const MARVIN_MODEL = 'claude-haiku-5-5';
 
 const site = () => (process.env.NEXT_PUBLIC_SITE_URL || '').replace(/\/$/, '');
 const path = (locale: string, p: string) => `${locale === 'en' ? '/en' : ''}${p}`;

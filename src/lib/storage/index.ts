@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { PUBLIC_FILE_CACHE } from '@/lib/file-cache';
 
 /**
  * Object storage. Keys starting with `public/` are world-readable
@@ -66,7 +67,7 @@ class S3Driver implements StorageDriver {
       : undefined,
   });
   async put(key: string, body: Buffer, contentType: string) {
-    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: safeKey(key), Body: body, ContentType: contentType, CacheControl: key.startsWith('public/') ? 'public, max-age=31536000, immutable' : 'private, no-store' }));
+    await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: safeKey(key), Body: body, ContentType: contentType, CacheControl: key.startsWith('public/') ? PUBLIC_FILE_CACHE : 'private, no-store' }));
   }
   async get(key: string) {
     try {

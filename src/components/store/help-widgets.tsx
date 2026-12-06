@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { usePathname } from '@/i18n/navigation';
 import { cn } from '@/lib/utils';
+import { MARVIN_LIMITS, trimMarvinHistory } from '@/lib/marvin-limits';
 
 /**
  * Floating help: Marvin (AI receptionist) and the WhatsApp chat widget.
@@ -210,8 +211,7 @@ function MarvinPanel({ whatsapp, onClose }: { whatsapp: string; onClose: () => v
     const q = text.trim();
     if (!q || busy) return;
     const mine: Msg = { role: 'user', content: q };
-    const history = [...messages, mine].filter((m) => m.content.trim()).slice(-20);
-    while (history.length && history[0].role !== 'user') history.shift();
+    const history = trimMarvinHistory([...messages, mine]);
     setMessages([...messages, mine, { role: 'assistant', content: '' }]);
     setInput('');
     setBusy(true);
@@ -231,7 +231,8 @@ function MarvinPanel({ whatsapp, onClose }: { whatsapp: string; onClose: () => v
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
-        setLast(() => (res.status === 429 ? t('rateLimited') : t('error')));
+        const kind = res.headers.get('X-Marvin-Limit');
+        setLast(() => (kind === 'daily' || kind === 'spend' ? t('dailyLimited') : res.status === 429 ? t('rateLimited') : t('error')));
         return;
       }
       const reader = res.body.getReader();
@@ -320,7 +321,7 @@ function MarvinPanel({ whatsapp, onClose }: { whatsapp: string; onClose: () => v
           <textarea
             ref={inputRef}
             value={input}
-            onChange={(e) => setInput(e.target.value.slice(0, 2000))}
+            onChange={(e) => setInput(e.target.value.slice(0, MARVIN_LIMITS.maxMessageChars))}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();

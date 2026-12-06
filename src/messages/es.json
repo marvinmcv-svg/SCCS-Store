@@ -936,6 +936,7 @@
     "thinking": "Marvin está escribiendo…",
     "error": "No pude responder. Intente de nuevo.",
     "rateLimited": "Demasiados mensajes. Espere un minuto, por favor.",
+    "dailyLimited": "Marvin llegó al límite del día. Escríbale a la tienda por WhatsApp.",
     "suggestions": [
       "¿Qué incluye el kit de 3° grado?",
       "¿Qué talla de polo para 130 cm?",

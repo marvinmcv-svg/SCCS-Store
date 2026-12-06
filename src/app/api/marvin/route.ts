@@ -1,46 +1,92 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { clientIp } from '@/lib/rate-limit';
 import { getSettings } from '@/lib/settings';
+import { limitMarvin, marvinBodySchema, type LimitDecision } from '@/lib/marvin-guard';
+import { MARVIN_LIMITS } from '@/lib/marvin-limits';
 import { MARVIN_MODEL, marvinSystemPrompt, marvinTools, runMarvinTool } from '@/lib/marvin';
 
 export const maxDuration = 60;
 
-const body = z.object({
-  locale: z.enum(['es', 'en']).default('es'),
-  messages: z
-    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(2000) }))
-    .min(1)
-    .max(30)
-    .refine((m) => m[0].role === 'user' && m[m.length - 1].role === 'user', 'conversation must start and end with the user'),
-});
+const noStore = { 'Cache-Control': 'no-store' };
 
-const MAX_TOOL_ROUNDS = 6;
+function hasModelKey() {
+  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+}
+
+async function offline(locale: string) {
+  const es = locale !== 'en';
+  let whatsapp = '';
+  try {
+    whatsapp = (await getSettings()).store.whatsapp;
+  } catch {
+    whatsapp = '';
+  }
+  const link = whatsapp ? `https://wa.me/${whatsapp}` : '';
+  const text = es
+    ? `Hola, soy Marvin. En este momento no puedo responder en línea${link ? `, pero el equipo de la tienda le atiende por WhatsApp: ${link}` : ''}.`
+    : `Hi, I'm Marvin. I can't answer online right now${link ? `, but the store team will help you on WhatsApp: ${link}` : ''}.`;
+  return new Response(text, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Marvin-Mode': 'offline', ...noStore } });
+}
+
+function limited(locale: string, decision: Extract<LimitDecision, { ok: false }>) {
+  const es = locale !== 'en';
+  const daily = decision.reason === 'daily' || decision.reason === 'spend';
+  const text = daily
+    ? es
+      ? 'Marvin llegó al límite del día. Escríbale a la tienda por WhatsApp.'
+      : 'Marvin has reached the daily limit. Please message the store on WhatsApp.'
+    : es
+      ? 'Demasiados mensajes. Espere un minuto, por favor.'
+      : 'Too many messages, please wait a minute.';
+  return new Response(text, {
+    status: 429,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Marvin-Limit': decision.reason, ...noStore },
+  });
+}
 
 /**
  * POST /api/marvin — streams Marvin's reply as plain text.
- * Without ANTHROPIC_API_KEY it answers with a short offline message that
- * points to WhatsApp, so the widget never breaks.
+ * Without an API key, or without a shared rate-limit store on Vercel,
+ * it answers with a short offline message that points to WhatsApp.
+ * The model is never called in those cases.
  */
 export async function POST(req: Request) {
-  const ip = await clientIp();
-  if (!rateLimit(`marvin:${ip}`, 20, 60_000).ok) return new Response('Too many messages, please wait a minute.', { status: 429 });
+  const declared = Number(req.headers.get('content-length') || 0);
+  if (declared > MARVIN_LIMITS.maxBodyChars) return new Response('Bad request', { status: 413, headers: noStore });
+  const raw = await req.text();
+  if (raw.length > MARVIN_LIMITS.maxBodyChars) return new Response('Bad request', { status: 413, headers: noStore });
 
-  const parsed = body.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return new Response('Bad request', { status: 400 });
-  const { locale, messages: history } = parsed.data;
-  const es = locale !== 'en';
+  let json: unknown = null;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    json = null;
+  }
+  const parsed = marvinBodySchema.safeParse(json);
+  const locale = parsed.success ? parsed.data.locale : 'es';
+  const modelOn = hasModelKey();
 
-  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-    const s = await getSettings();
-    return new Response(
-      es
-        ? `Hola, soy Marvin. En este momento no puedo responder en línea, pero el equipo de la tienda le atiende por WhatsApp: https://wa.me/${s.store.whatsapp}`
-        : `Hi, I'm Marvin. I can't answer online right now, but the store team will help you on WhatsApp: https://wa.me/${s.store.whatsapp}`,
-      { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Marvin-Mode': 'offline' } },
-    );
+  let decision: LimitDecision;
+  try {
+    decision = await limitMarvin(await clientIp(), new Date(), { chargeSpend: parsed.success && modelOn });
+  } catch {
+    console.error('[marvin] rate limit store failed');
+    decision = { ok: false, reason: 'unavailable' };
   }
 
+  if (!parsed.success) {
+    if (!decision.ok && decision.reason === 'ip') return limited(locale, decision);
+    return new Response('Bad request', { status: 400, headers: noStore });
+  }
+  if (!decision.ok) {
+    if (decision.reason === 'unavailable') return offline(locale);
+    return limited(locale, decision);
+  }
+  if (!modelOn) return offline(locale);
+
+  const { messages: history } = parsed.data;
+  const es = locale !== 'en';
   const client = new Anthropic();
   const system = await marvinSystemPrompt(locale);
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((m) => ({ role: m.role, content: m.content }));
@@ -50,14 +96,12 @@ export async function POST(req: Request) {
     async start(controller) {
       const write = (t: string) => controller.enqueue(encoder.encode(t));
       try {
-        for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+        for (let round = 0; round <= MARVIN_LIMITS.maxToolRounds; round++) {
           const s = client.beta.messages.stream(
             {
               model: MARVIN_MODEL,
-              max_tokens: 16000,
+              max_tokens: MARVIN_LIMITS.maxTokens,
               output_config: { effort: 'low' },
-              betas: ['server-side-fallback-2026-07-01'],
-              fallbacks: 'default',
               system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
               tools: marvinTools,
               messages,
@@ -79,8 +123,8 @@ export async function POST(req: Request) {
             toolUses.map(async (t) => {
               try {
                 return { type: 'tool_result' as const, tool_use_id: t.id, content: await runMarvinTool(t.name, t.input, locale) };
-              } catch (e) {
-                return { type: 'tool_result' as const, tool_use_id: t.id, is_error: true, content: e instanceof z.ZodError ? 'Invalid input for this tool.' : 'Tool failed.' };
+              } catch (err) {
+                return { type: 'tool_result' as const, tool_use_id: t.id, is_error: true, content: err instanceof z.ZodError ? 'Invalid input for this tool.' : 'Tool failed.' };
               }
             }),
           );
@@ -97,5 +141,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Marvin-Mode': 'ai' } });
+  return new Response(stream, { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Marvin-Mode': 'ai', ...noStore } });
 }

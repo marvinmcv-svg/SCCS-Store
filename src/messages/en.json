@@ -936,6 +936,7 @@
     "thinking": "Marvin is typing…",
     "error": "I couldn't answer. Please try again.",
     "rateLimited": "Too many messages. Please wait a minute.",
+    "dailyLimited": "Marvin has reached the daily limit. Please message the store on WhatsApp.",
     "suggestions": [
       "What's in the Grade 3 kit?",
       "Which polo size for 130 cm?",

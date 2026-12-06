@@ -23,6 +23,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ key: st
     headers: {
       'Content-Type': file.contentType,
       'Cache-Control': isPrivate ? 'private, no-store' : 'public, max-age=31536000, immutable',
+      // Let Vercel's CDN keep public files too. Without this, every image
+      // view re-runs this function and re-reads the bytes from Postgres,
+      // which is billed as Fast Origin Transfer.
+      ...(isPrivate ? {} : { 'CDN-Cache-Control': 'public, max-age=31536000, immutable' }),
       'X-Content-Type-Options': 'nosniff',
       ...(isPrivate ? { 'Content-Disposition': 'inline' } : {}),
     },
